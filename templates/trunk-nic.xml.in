@@ -1,0 +1,7 @@
+    <!-- PCI 07:00.0 matches 05-trunk.link; libvirt auto-places other devices on 02 to 06. -->
+    <interface type='network'>
+      <source network='trunk-@TRUNK@'/>
+      <model type='virtio'/>
+      <mac address='@MAC1@'/>
+      <address type='pci' domain='0x0000' bus='0x07' slot='0x00' function='0x0'/>
+    </interface>

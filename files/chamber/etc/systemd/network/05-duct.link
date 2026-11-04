@@ -1,0 +1,6 @@
+# Single NIC, pinned to PCI 01:00.0 in templates/chamber.xml.in -> duct0.
+[Match]
+Path=pci-0000:01:00.0
+
+[Link]
+Name=duct0

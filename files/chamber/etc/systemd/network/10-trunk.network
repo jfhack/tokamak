@@ -1,0 +1,15 @@
+# IPv4 link-local: a trunk has no DHCP server, and one base image rules out
+# static addresses. No gateway, no DNS, no default route.
+
+[Match]
+Name=trk0
+
+[Network]
+LinkLocalAddressing=ipv4
+IPv6AcceptRA=no
+DHCP=no
+# Never let this interface offer a way off the island.
+DefaultRouteOnDevice=no
+
+[Link]
+ARP=yes

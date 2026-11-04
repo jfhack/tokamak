@@ -1,0 +1,15 @@
+<!-- Only the gateway attaches here, never a chamber. -->
+<network>
+  <name>wan</name>
+  <forward mode='nat'>
+    <nat>
+      <port start='1024' end='65535'/>
+    </nat>
+  </forward>
+  <bridge name='virbr-wan' stp='on' delay='0'/>
+  <ip address='@WAN@.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='@WAN@.10' end='@WAN@.50'/>
+    </dhcp>
+  </ip>
+</network>

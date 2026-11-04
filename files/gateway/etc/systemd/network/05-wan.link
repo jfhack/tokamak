@@ -1,0 +1,6 @@
+# PCI 01:00.0, pinned in templates/gateway.xml.in -> wan0.
+[Match]
+Path=pci-0000:01:00.0
+
+[Link]
+Name=wan0

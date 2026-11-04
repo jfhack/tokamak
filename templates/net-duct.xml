@@ -1,0 +1,5 @@
+<!-- No forward and no ip element, on purpose: the host has no address here. -->
+<network>
+  <name>duct</name>
+  <bridge name='virbr-duct' stp='on' delay='0'/>
+</network>

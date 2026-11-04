@@ -1,0 +1,7 @@
+# PCI 07:00.0, pinned in templates/trunk-nic.xml.in -> trk0. Without a
+# trunk nothing is there, and this matches nothing.
+[Match]
+Path=pci-0000:07:00.0
+
+[Link]
+Name=trk0

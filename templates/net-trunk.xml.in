@@ -1,0 +1,5 @@
+<!-- No forward, no ip and no gateway: a closed island between chambers. -->
+<network>
+  <name>trunk-@GROUP@</name>
+  <bridge name='vt-@GROUP@' stp='on' delay='0'/>
+</network>

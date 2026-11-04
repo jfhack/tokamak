@@ -1,0 +1,6 @@
+# PCI 02:00.0, pinned in templates/gateway.xml.in -> duct0.
+[Match]
+Path=pci-0000:02:00.0
+
+[Link]
+Name=duct0

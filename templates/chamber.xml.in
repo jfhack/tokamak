@@ -1,0 +1,80 @@
+<domain type='kvm'>
+  <name>@NAME@</name>
+
+  <memory unit='MiB'>@MEM@</memory>
+  <currentMemory unit='MiB'>@MEM@</currentMemory>
+  <vcpu placement='static'>@VCPU@</vcpu>
+
+  <os>
+    <type arch='x86_64' machine='@MACHINE@'>hvm</type>
+  </os>
+
+  <features>
+    <acpi/>
+    <apic/>
+  </features>
+
+  <cpu mode='host-passthrough' check='none'/>
+
+  <clock offset='utc'>
+    <timer name='rtc' tickpolicy='catchup'/>
+    <timer name='pit' tickpolicy='delay'/>
+    <timer name='hpet' present='no'/>
+  </clock>
+
+  <on_poweroff>destroy</on_poweroff>
+  <on_reboot>restart</on_reboot>
+  <on_crash>destroy</on_crash>
+
+  <devices>
+    <emulator>@EMULATOR@</emulator>
+
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2' cache='none' io='native' discard='unmap'/>
+      <source file='@OVERLAY@'/>
+      <target dev='vda' bus='virtio'/>
+      <boot order='1'/>
+    </disk>
+
+    <!-- type='raw' is explicit: never let QEMU probe a guest-written disk. -->
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='raw' cache='none' io='native' discard='unmap'/>
+      <source file='@DATA@'/>
+      <target dev='vdb' bus='virtio'/>
+    </disk>
+
+    <!-- Exactly one NIC. isolated='yes' cuts VM-to-VM frames; a trunk adds a NIC instead. -->
+    <interface type='network'>
+      <source network='duct'/>
+      <port isolated='@ISOLATED@'/>
+      <model type='virtio'/>
+      <mac address='@MAC0@'/>
+      <address type='pci' domain='0x0000' bus='0x01' slot='0x00' function='0x0'/>
+    </interface>
+
+    <!-- @TRUNK_NIC@ -->
+
+    <vsock model='virtio'>
+      <cid auto='no' address='@CID@'/>
+    </vsock>
+
+    <serial type='pty'>
+      <target type='isa-serial' port='0'>
+        <model name='isa-serial'/>
+      </target>
+    </serial>
+    <console type='pty'>
+      <target type='serial' port='0'/>
+    </console>
+
+    <controller type='usb' model='none'/>
+    <video>
+      <model type='none'/>
+    </video>
+
+    <memballoon model='virtio'/>
+    <rng model='virtio'>
+      <backend model='random'>/dev/urandom</backend>
+    </rng>
+  </devices>
+</domain>

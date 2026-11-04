@@ -1,0 +1,14 @@
+# DHCP: every chamber boots one base image, so a static address would collide.
+# ClientIdentifier=mac: the default DUID comes from the shared machine-id.
+
+[Match]
+Name=duct0
+
+[Network]
+DHCP=ipv4
+IPv6AcceptRA=no
+
+[DHCPv4]
+ClientIdentifier=mac
+UseDNS=no
+UseHostname=no

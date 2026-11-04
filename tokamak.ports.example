@@ -1,0 +1,68 @@
+# tokamak.ports - everything that crosses the sandbox boundary.
+#
+# Copy to tokamak.ports and edit. Every line below is commented out, which
+# is the intended starting point: an empty map means nothing crosses, and
+# each hole is one you opened on purpose.
+#
+#     ./tokamak ports up          (./tokamak up does it for you)
+#
+#
+# THE FORMAT
+#
+#     <direction>  <chamber-port>  [arrow]  <host-endpoint>  [name]
+#
+# The arrow is decoration - it is there so the line reads correctly, and
+# the parser throws it away. Directions are from the CHAMBER's point of view:
+#
+#   in    something outside becomes 127.0.0.1:<chamber-port> INSIDE the chamber
+#   out   something the chamber is serving becomes reachable ON the host
+#
+# The host endpoint is HOST:PORT, or a bare port meaning 127.0.0.1:PORT.
+#
+# The name is optional and defaults to e.g. "in-8000". It also becomes
+# TOKAMAK_PORT_<NAME> in the chamber's environment.
+#
+#
+# WHAT THIS DOES NOT DO
+#
+# Every line is an AF_VSOCK forward. None of them gives the chamber an IP
+# route, an address on a network you own, or a hole in the gateway
+# firewall. `in` to a LAN address works by having the HOST make that
+# connection on the chamber's behalf, one TCP port at a time.
+#
+# The forward exists only while a socat on this side is running. The chamber
+# cannot create one; it has no way to make your host listen or dial.
+#
+#
+# ---------------------------------------------------------------------
+# IN - reach something from inside the chamber
+# ---------------------------------------------------------------------
+#
+# A service on this host. Whatever reaches the port has whatever the port
+# can do, so if its API is unauthenticated, put a proxy in front of it that
+# exposes only what the chamber needs, and point the rule at the proxy.
+#
+#in   8000   <-  127.0.0.1:9000     inference
+#in   6333   <-  127.0.0.1:6333     vectordb
+#in   5000   <-  127.0.0.1:5000     registry
+
+# Something on your LAN. Think twice: the host opens the connection, so the
+# chamber inherits your reach to that one host:port. This suspends a stated
+# invariant and needs PORTS_ALLOW_LAN_TARGET=1 in tokamak.conf, and
+# ./tokamak check will keep reporting it for as long as the rule exists.
+#in   5432   <-  192.168.1.20:5432  lan-postgres
+
+# ---------------------------------------------------------------------
+# OUT - reach something the chamber is serving
+# ---------------------------------------------------------------------
+#
+# The chamber starts a dev server on :8080; you open http://127.0.0.1:18080.
+# Pick a host port that nothing else wants - in particular not one that an
+# `in` rule above already dials, which would send that rule back into the
+# chamber instead of to the host. tokamak refuses that combination.
+#out  8080   ->  127.0.0.1:18080    web
+#out  3000   ->  127.0.0.1:13000    vite
+
+# Publishing a chamber service beyond this host needs PORTS_ALLOW_LAN_BIND=1.
+# Anything that can reach your host can then reach the chamber.
+#out  8080   ->  0.0.0.0:8080       demo

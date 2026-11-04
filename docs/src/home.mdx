@@ -1,0 +1,62 @@
+---
+title: tokamak
+description: A libvirt/KVM confinement rig for running work you do not trust, on hosts where nested virtualisation is disabled.
+template: splash
+hero:
+  tagline: A libvirt/KVM confinement rig for running work you do not trust, on hosts where nested virtualisation is disabled.
+  actions:
+    - text: Quick start
+      link: quick-start/
+      icon: right-arrow
+    - text: Design notes
+      link: design-notes/
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Whatever goes in a chamber has exactly one way out, and everything crossing
+it is logged and readable: every DNS query, every TLS body, and every packet
+dropped for trying to go somewhere else. An AI agent, a build, a dependency
+you have not read: the chamber does not care what it is confining.
+
+<CardGrid>
+	<Card title="Portable" icon="laptop">
+
+		No absolute paths anywhere in the repo. Clone it to any directory on any
+		Debian/Ubuntu machine, run `bootstrap.sh` once, and go.
+
+	</Card>
+	<Card title="Unprivileged" icon="approve-check">
+
+		After bootstrap, **nothing needs sudo**. libvirt's dynamic ownership
+		chowns disk images to `libvirt-qemu` on domain start and back on stop,
+		so you own your files and libvirt borrows them.
+
+	</Card>
+</CardGrid>
+
+## Where to start
+
+<CardGrid>
+	<LinkCard
+		title="Quick start"
+		href="quick-start/"
+		description="Bootstrap a host, build both images, and start your first chamber."
+	/>
+	<LinkCard
+		title="Threat model"
+		href="threat-model/"
+		description="What tokamak defends against, in the order the risks actually matter."
+	/>
+	<LinkCard
+		title="Ports"
+		href="ports/"
+		description="What may cross the boundary, and why a vsock forward leaves the confinement intact."
+	/>
+	<LinkCard
+		title="Troubleshooting"
+		href="troubleshooting/"
+		description="Common failures and what to do about each."
+	/>
+</CardGrid>

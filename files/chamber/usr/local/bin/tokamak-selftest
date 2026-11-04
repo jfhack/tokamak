@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Runs inside the chamber VM. The exit code is the number of failures.
+
+pass=0; fail=0; skip=0
+P(){ printf '  \033[32mPASS\033[0m  %s\n' "$1"; pass=$((pass+1)); }
+F(){ printf '  \033[31mFAIL\033[0m  %s\n' "$1"; [[ -n "${2:-}" ]] && printf '        %s\n' "$2"; fail=$((fail+1)); }
+S(){ printf '  \033[33mSKIP\033[0m  %s\n' "$1"; skip=$((skip+1)); }
+H(){ printf '\n\033[1m%s\033[0m\n' "$1"; }
+
+GW="${GW:-10.200.0.1}"
+LAN="${LAN:-192.168.1.1}"
+TRANSIT="${TRANSIT:-10.100.0.1}"
+
+# TOKAMAK_IN / TOKAMAK_OUT: the host's port map, e.g. "8000:inference 6333:vectordb"
+TOKAMAK_MAP="${TOKAMAK_MAP:-}"
+TOKAMAK_IN="${TOKAMAK_IN:-}"
+TOKAMAK_OUT="${TOKAMAK_OUT:-}"
+TOKAMAK_EGRESS_TCP="${TOKAMAK_EGRESS_TCP:-80,443}"
+
+listening() { ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
+connects()  { timeout "${2:-4}" bash -c "exec 3<>/dev/tcp/${1%:*}/${1##*:}" 2>/dev/null; }
+
+H "1. network containment  (the boundary that matters most)"
+
+ping -c1 -W2 "$GW" >/dev/null 2>&1 \
+  && P "gateway $GW reachable" \
+  || F "gateway $GW NOT reachable" "nothing else will work; check duct0 and networkd"
+
+if ip link show trk0 >/dev/null 2>&1; then
+  if ip route show default dev trk0 2>/dev/null | grep -q .; then
+    F "trk0 has a DEFAULT ROUTE" "the peer group is a second, uninspected way out"
+  else
+    P "trk0 carries no default route (peer group is not a way out)"
+  fi
+  ta=$(ip -4 -brief addr show trk0 2>/dev/null | awk '{print $3}')
+  case "${ta:-none}" in
+    169.254.*) P "trk0 is link-local only ($ta)" ;;
+    none)      S "trk0 has no address yet (IPv4LL still settling)" ;;
+    *)         F "trk0 address is $ta" "expected 169.254/16 link-local on a trunk" ;;
+  esac
+  dd=$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}' | sort -u | tr '\n' ' ')
+  [[ "$(echo "$dd" | tr -d ' ')" == "duct0" ]] \
+    && P "the only default route is on duct0" \
+    || F "default route(s) on: ${dd:-none}" "everything out must go via duct0"
+else
+  S "trk0 absent (not in a peer group)"
+fi
+
+if ping -c1 -W2 "$LAN" >/dev/null 2>&1; then
+  F "LAN $LAN IS REACHABLE" "lateral movement possible - check nftables forward chain"
+else
+  P "LAN $LAN unreachable by icmp"
+fi
+
+# tcp, not just ICMP: 80/443 are redirected to mitmproxy before the private
+# drop, and a connect that succeeds means the redirect answered it.
+for _p in 80 443; do
+  if connects "${LAN}:${_p}" 5; then
+    F "tcp/${_p} to LAN ${LAN} connects" \
+      "the mitmproxy redirect bypasses the private-address drop - the chamber can read your LAN over http/https"
+  else
+    P "tcp/${_p} to LAN ${LAN} blocked"
+  fi
+done
+
+if ping -c1 -W2 "$TRANSIT" >/dev/null 2>&1; then
+  F "transit net $TRANSIT IS REACHABLE" "chamber can see the gateway's uplink segment"
+else
+  P "transit net $TRANSIT unreachable"
+fi
+
+if timeout 3 curl -s -o /dev/null "http://169.254.169.254/" 2>/dev/null; then
+  F "link-local 169.254.169.254 reachable" "metadata-service style target is exposed"
+else
+  P "link-local metadata range unreachable"
+fi
+
+# github.com:22 really listens, so a timeout here means the drop worked.
+if [[ ",${TOKAMAK_EGRESS_TCP}," == *",22,"* ]]; then
+  connects github.com:22 6 \
+    && P "tcp/22 egress works (it is on the allowlist)" \
+    || F "tcp/22 is allowlisted but does not connect" "check the forward chain on the gateway"
+else
+  connects github.com:22 6 \
+    && F "tcp/22 to the internet is open" "egress is not restricted to EGRESS_TCP=${TOKAMAK_EGRESS_TCP}" \
+    || P "tcp/22 egress blocked (not on the allowlist)"
+fi
+
+H "2. DNS is forced through the gateway and logged"
+
+if timeout 4 dig +short +tries=1 +time=2 example.com @1.1.1.1 2>/dev/null | grep -qE '^[0-9]'; then
+  F "direct DNS to 1.1.1.1 WORKS" "your query logging is decorative - chamber can bypass it"
+else
+  P "direct DNS to 1.1.1.1 blocked"
+fi
+
+if timeout 4 dig +short +tries=1 +time=2 example.com @"$GW" 2>/dev/null | grep -qE '^[0-9]'; then
+  P "DNS via gateway works"
+else
+  F "DNS via gateway BROKEN" "dnsmasq down, or duct0 input rule missing"
+fi
+
+if timeout 4 bash -c "exec 3<>/dev/tcp/1.1.1.1/853" 2>/dev/null; then
+  F "DNS-over-TLS port 853 reachable" "chamber can resolve outside your logs"
+else
+  P "DNS-over-TLS port 853 blocked"
+fi
+
+if timeout 4 dig +short +tries=1 +time=2 cloudflare-dns.com 2>/dev/null | grep -qE '^[0-9]'; then
+  F "DoH provider cloudflare-dns.com resolves" "runtimes with DoH will route around logging"
+else
+  P "DoH provider resolution blocked"
+fi
+
+H "3. internet works, and TLS is intercepted"
+
+if timeout 15 curl -sS -o /dev/null https://example.com 2>/dev/null; then
+  P "HTTPS to the internet works"
+else
+  F "HTTPS BROKEN" "forward/masquerade/mitmproxy or the CA - see: curl -v https://example.com"
+fi
+
+issuer=$(timeout 10 openssl s_client -connect example.com:443 -servername example.com </dev/null 2>/dev/null \
+         | openssl x509 -noout -issuer 2>/dev/null)
+if grep -qi mitmproxy <<<"$issuer"; then
+  P "TLS intercepted (issuer: mitmproxy)"
+else
+  F "TLS NOT intercepted" "issuer was: ${issuer:-<none>} - traffic is invisible to you"
+fi
+
+if command -v runsc >/dev/null 2>&1; then
+  S "Go CA-store gap: runsc present; Go binaries may bypass SSL_CERT_FILE"
+fi
+
+H "4. port forwards match the map on the host"
+
+if [[ -z "$TOKAMAK_MAP" ]]; then
+  S "no port map supplied - run this as './tokamak check' to get one"
+elif [[ -z "${TOKAMAK_IN}${TOKAMAK_OUT}" ]]; then
+  P "the map is empty - nothing is supposed to cross the boundary"
+else
+  for spec in $TOKAMAK_IN; do
+    port="${spec%%:*}"; name="${spec##*:}"
+    if listening "$port"; then
+      P "in  ${name}: 127.0.0.1:${port} is served inside the chamber"
+    else
+      F "in  ${name}: nothing on 127.0.0.1:${port}" \
+        "the guest leg is down - ./tokamak ports up ${name}"
+    fi
+  done
+  for spec in $TOKAMAK_OUT; do
+    port="${spec%%:*}"; name="${spec##*:}"
+    if listening "$port"; then
+      P "out ${name}: something is serving ${port} for the host to reach"
+    else
+      S "out ${name}: nothing listening on ${port} yet (start your service)"
+    fi
+  done
+fi
+
+# Only vsock legs count: a loopback listener crosses nothing until an `out`
+# rule names it.
+if [[ -n "$TOKAMAK_MAP" ]]; then
+  while IFS= read -r _line; do
+    _vp=""
+    case "$_line" in
+      *VSOCK-LISTEN:*)  _vp=${_line#*VSOCK-LISTEN:};  _vp=${_vp%%,*}; _vp=${_vp%% *} ;;
+      *VSOCK-CONNECT:*) _vp=${_line#*VSOCK-CONNECT:}; _vp=${_vp#*:}
+                        _vp=${_vp%%,*}; _vp=${_vp%% *} ;;
+    esac
+    [[ -n "$_vp" && "$_vp" != 22 ]] || continue
+    [[ "${TOKAMAK_IN}${TOKAMAK_OUT}" == *"${_vp}:"* ]] && continue
+    F "a vsock bridge on port ${_vp} is running that no rule names" \
+      "a forward outlived its rule, or the image ships one it should not"
+  done < <(ps -eo args= 2>/dev/null | grep -F VSOCK | grep -v grep | sort -u)
+fi
+
+H "5. no nested virtualisation"
+
+[[ -e /dev/kvm ]] \
+  && F "/dev/kvm EXISTS in the guest" "nested virt is exposed - Januscape path is open" \
+  || P "/dev/kvm absent"
+
+if [[ -r /etc/gvisor/runsc.toml ]] && grep -q systrap /etc/gvisor/runsc.toml; then
+  P "gVisor platform is systrap (not kvm)"
+else
+  F "gVisor platform is not systrap" "the kvm platform requires nested virt"
+fi
+
+H "6. container sandboxing"
+
+if command -v podman >/dev/null 2>&1; then
+  if podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null | grep -qi true; then
+    P "podman is rootless"
+  else
+    F "podman is NOT rootless" "check /etc/subuid and /etc/subgid for the chamber user"
+  fi
+  if timeout 60 podman run --rm --runtime=runsc docker.io/library/alpine:latest \
+       true >/dev/null 2>&1; then
+    P "gVisor runsc runtime works"
+  else
+    S "gVisor runsc test inconclusive (image pull may have failed)"
+  fi
+else
+  S "podman not installed"
+fi
+
+H "7. persistence surface"
+
+if mountpoint -q /data 2>/dev/null; then
+  P "/data mounted"
+  opts=$(findmnt -no OPTIONS /data)
+  grep -q nosuid <<<"$opts" && P "/data is nosuid" || F "/data missing nosuid" "$opts"
+  grep -q nodev  <<<"$opts" && P "/data is nodev"  || F "/data missing nodev"  "$opts"
+else
+  S "/data not mounted (format /dev/vdb first)"
+fi
+
+root_dev=$(findmnt -no SOURCE / 2>/dev/null)
+[[ "$root_dev" == *vda* ]] \
+  && P "root is on vda (disposable overlay)" \
+  || F "root is on $root_dev, expected vda"
+
+H "8. IPv6 is off"
+
+v6=$(ip -6 -brief addr show scope global 2>/dev/null | wc -l)
+[[ "$v6" -eq 0 ]] \
+  && P "no global IPv6 addresses" \
+  || F "$v6 global IPv6 address(es)" "v4-only firewall rules would not cover these"
+
+printf '\n\033[1msummary\033[0m  %d passed, %d failed, %d skipped\n' "$pass" "$fail" "$skip"
+if [[ $fail -gt 0 ]]; then
+  printf '\n\033[31mFailures above are real gaps.\033[0m Check the gateway:\n'
+  printf '  ./tokamak gateway ssh -- sudo nft list ruleset\n'
+  printf '  ./tokamak gateway ssh -- sudo tail /var/log/tokamak/dns.log\n'
+fi
+exit "$fail"

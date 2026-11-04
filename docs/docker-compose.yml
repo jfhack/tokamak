@@ -1,0 +1,45 @@
+name: tokamak-docs
+
+# The image has no shell; each service runs astro (or preview.mjs) directly.
+# The root filesystem is read-only, and only what a build writes is tmpfs.
+x-docs: &docs
+  build: .
+  image: tokamak-docs
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 256
+  tmpfs:
+    - /tmp:uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev
+    - /docs/.pages:uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev
+    - /docs/.astro:uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev
+    - /docs/dist:uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev
+    - /docs/node_modules/.astro:uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev
+    - /docs/node_modules/.vite:uid=65532,gid=65532,mode=0700,noexec,nosuid,nodev
+  volumes:
+    - ../README.md:/README.md:ro
+    - ../assets:/assets:ro
+    - ./src:/docs/src:ro
+    - ./astro.config.mjs:/docs/astro.config.mjs:ro
+    - ./readme-pages.mjs:/docs/readme-pages.mjs:ro
+    - ./preview.mjs:/docs/preview.mjs:ro
+
+services:
+  dev:
+    <<: *docs
+    command: [dev, --host, 0.0.0.0]
+    ports:
+      - "127.0.0.1:4321:4321"
+
+  preview:
+    <<: *docs
+    entrypoint: [/nodejs/bin/node, preview.mjs]
+    command: []
+    ports:
+      - "127.0.0.1:4322:4321"
+
+  # A one-off check that the site builds; it needs no network, so it gets none.
+  build:
+    <<: *docs
+    command: [build]
+    network_mode: none

@@ -1,0 +1,125 @@
+# Copy to tokamak.conf and edit. Not tracked in git.
+# Everything here has a working default; override only what you need.
+
+# Where images and disks live. Defaults to var/ inside the repo.
+# Point this at your fast disk, before running bootstrap.sh.
+#TOKAMAK_ROOT=/mnt/fast/tokamak
+
+# Tokamak-only ssh key (the .pub is derived).
+#SSHKEY=$HOME/.ssh/tokamak
+
+# Base OS for virt-builder. virt-builder --list for options.
+#OSVER=debian-12
+
+# Subnets. Change if they collide with anything on your host -
+# check with: ip route
+#WAN_NET=10.100.0
+#DUCT_NET=10.200.0
+
+# Sizing
+#CHAMBER_MEM=8192
+#CHAMBER_VCPU=4
+#CHAMBER_SIZE=20G
+#GATEWAY_MEM=1024
+#GATEWAY_VCPU=1
+#GATEWAY_SIZE=10G
+
+# Which project disk a run uses, and how big `tokamak setup` makes the
+# first one. Per run: ./tokamak up --project beta
+#PROJECT=alpha
+#PROJECT_SIZE=100G
+
+# ---------------------------------------------------------------- ports
+#
+# What crosses the sandbox boundary is declared in tokamak.ports, not here.
+#     cp tokamak.ports.example tokamak.ports
+#
+# Publishing a chamber service beyond this host (an `out` rule bound to
+# anything but 127.0.0.1) is refused unless you say so here. It means every
+# machine that can reach your host can reach that chamber service.
+#PORTS_ALLOW_LAN_BIND=1
+
+# Let an `in` rule point at a LAN address rather than this host. Both of
+# these suspend a stated invariant, and `check` keeps reporting a failure
+# for as long as a rule uses one. See Invariants in the README.
+#PORTS_ALLOW_LAN_TARGET=1
+
+# How long `tokamak up` waits for the chamber's sshd before wiring forwards.
+#CHAMBER_BOOT_WAIT=120
+
+# Host port the chamber's ssh lands on. This moves the built-in vsock bridge
+# itself, so `tokamak ssh`, `ssh --config`, scp, rsync and check all follow
+# it - which is what you want for ssh, rather than an `out 22` rule that
+# duplicates a bridge the image already provides.
+# Must be >= 1024: binding a privileged port needs root, and nothing here does.
+#
+# This is CHAMBER_NAME's port. Any OTHER chamber VM derives its own from its
+# name, in SSH_LOCAL_PORT+1 .. +900, so a second VM cannot land on this one.
+# Two derived ports can still collide, at about 1 in 900 per pair: the
+# bridge refuses rather than connecting you to the wrong VM, and you pin
+# this value or rename the VM.
+#SSH_LOCAL_PORT=2222
+
+# ------------------------------------------------------- more than one VM
+#
+# The PRIMARY chamber VM. This is an identity, not a target: it is the VM that
+# keeps SSH_LOCAL_PORT, and the default target when no --vm is given.
+# Everything that could collide - MAC, vsock cid, overlay, rendered XML, ssh
+# port, forward directory - is derived from a VM's name.
+#CHAMBER_NAME=chamber01
+
+# Which VM a run acts on. Per run, which is the better way: ./tokamak up --vm agent02
+# Deliberately separate from CHAMBER_NAME: pointing a run at another VM must
+# not make that VM "the primary", or it would claim SSH_LOCAL_PORT and
+# collide with the VM that already holds it.
+#CHAMBER_VM=chamber01
+
+# Do chamber VMs see each other on the duct segment?
+#
+# 0 (the default) renders the duct NIC isolated: no frames between chamber VMs
+# on virbr-duct, not even ARP, while both still reach the gateway for DHCP,
+# DNS and mitmproxy. Routing around it is already shut - the gateway drops
+# duct-sourced traffic to 10.0.0.0/8, which the duct subnet is inside.
+#
+# 1 puts every VM in the shared pool, where they can all reach each other.
+# Per run, which is the better way to do it: ./tokamak up --peer
+#
+# This is the blunt one: "isolated" is a per-port boolean, so there is exactly
+# one pool and no way to express groups. It also widens what a chamber can
+# reach on its way out. Prefer a trunk, below.
+#CHAMBER_PEER=0
+
+# Which peer group a chamber joins.
+#
+# A group is its own libvirt network with no gateway and no host address,
+# reached over a SECOND NIC (trk0). Joining one leaves the duct NIC isolated,
+# so the way out is untouched: members reach each other and nothing else, and
+# `check` asserts trk0 carries no default route.
+#
+# The network is created on demand, and `tokamak trunk down` removes groups
+# nothing is using. Per run: ./tokamak up --vm chamber02 --trunk duo
+#
+# Group names: lower-case letters, digits and dashes, 12 characters at most -
+# the bridge is vt-<group>, and a kernel interface name stops at 15.
+#
+# Addresses are IPv4 link-local. There is no DHCP server on a trunk, and a
+# static address would be the same in every chamber, since one base image
+# boots them all. `tokamak trunk` reports the address each member picked.
+#CHAMBER_TRUNK=
+
+# Give each VM its own project disk. Two VMs mounting one raw disk is two
+# kernels writing one ext4 with no idea the other exists, and it corrupts -
+# `chamber up` refuses it, but the disk is yours to point anywhere.
+#     ./tokamak project chamber02 100G
+#     ./tokamak up --vm chamber02 --project chamber02
+
+# --------------------------------------------------------------- egress
+#
+# Ports the chamber may reach on the internet WITHOUT passing through
+# mitmproxy. 80 and 443 are always intercepted and never appear here, so
+# this list is exactly the traffic you will not be able to read.
+#
+# Adding 22 enables git-over-ssh. Everything else is logged and dropped.
+# Change it and run `./tokamak gateway fw` - no rebuild.
+#EGRESS_TCP=80,443
+#EGRESS_UDP=123

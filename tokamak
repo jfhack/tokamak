@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+S="${HERE}/scripts"
+
+usage() {
+cat <<'USAGE'
+tokamak - a KVM confinement rig: run untrusted work in a chamber and read
+          everything it does on the way out (nested virt not required)
+
+  every day
+    up [service]        start everything: networks, gateway, chamber, forwards
+                          --fresh      recycle the chamber even if it is running
+                          --no-ports   boot with the boundary shut
+    status              what is running, and what to type next
+    coil                what is confining each chamber, in one screen
+    ssh                 a shell in the chamber, over vsock
+    scp|rsync|sftp      files in and out:  scp ./file chamber01:/data/
+    logs [what]         the gateway's record: dns (default) | blocked | mitm | all
+    ports               what crosses the boundary, and which way
+    check               the security boundary test suite
+
+  ending
+    stop                stop everything, keep it all for tomorrow
+    down                stop, and clear the run state - next `up` is clean
+    down --images       ...and remove the base images  (rebuild is ~25 min)
+    down --data         ...and remove the project disks (everything you made)
+    down --all          images, project disks and saved records
+    save [--rotate]     pull this run's record to var/logs/ before you stop
+
+  first run
+    setup               doctor, ssh key, networks, both images, project disk
+    doctor              preflight checks; changes nothing
+    appliance           prepare kernel modules for libguestfs (see README)
+
+  more than one chamber VM
+    up --vm <name> --project <p>  a second VM, on its own project disk
+    ssh|ports|check --vm <name>   act on that one
+    stop                          stops every VM; --vm <name> for just one
+
+    They are isolated from each other by default: no L2 path on virbr-duct,
+    and no route through the gateway either. Each VM derives its own MAC,
+    vsock cid, ssh port and forwards from its name, so a second VM is just
+    a second name. Give it its own disk - two VMs on one is corruption.
+
+  letting chambers talk, when you mean to
+    up --vm <name> --trunk <group>   join a peer group (a second NIC)
+    trunk                            groups, members, and their addresses
+    trunk down [group]               remove groups nothing is using
+
+    A trunk group is its own network with no gateway and no host address, so
+    its members reach each other and nothing else - and the duct NIC stays
+    isolated, so joining does not widen the way out. Prefer this.
+
+    up --vm <name> --peer            un-isolate the duct NIC instead
+
+    --peer is the blunt one: every --peer VM reaches every other --peer VM,
+    one pool rather than groups, and it does widen what that VM can reach.
+
+  the parts, when you want one and not the lot
+    net up|down|status
+    gateway start|stop|kill|ip|ssh|console|ui|fw
+    chamber up|down|console [name]
+    trunk list|up <group>|down [group]
+    coil [apply]                  the policy; apply pushes egress, no rebuild
+    ports up|down [name] | in <p> <host:p> | out <p> [host:p] | edit
+    build gateway|chamber         ca-fetch           project <name> <size>
+    ssh --config                    ssh_config for plain ssh/scp/rsync/git
+
+first run, in full:
+    sudo ./bootstrap.sh       the one root step
+    ./tokamak setup           everything else, ~25 min, mostly image builds
+
+a day:
+    ./tokamak up              ready to work
+    ./tokamak ssh
+    ./tokamak stop            tomorrow: ./tokamak up
+USAGE
+}
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  up|start)  exec "$S/up.sh" "$@" ;;
+  stop)      exec "$S/stop.sh" "$@" ;;
+  down)      exec "$S/down.sh" "$@" ;;
+  restart)   "$S/stop.sh" --no-hint "$@"; exec "$S/up.sh" "$@" ;;
+  status|ps) exec "$S/status.sh" "$@" ;;
+  setup|init) exec "$S/setup.sh" "$@" ;;
+
+  net)       exec "$S/net.sh" "$@" ;;
+  gateway|gw) exec "$S/gateway.sh" "$@" ;;
+  chamber)    exec "$S/chamber.sh" "$@" ;;
+  trunk)      exec "$S/trunk.sh" "$@" ;;
+  coil)       exec "$S/coil.sh" "$@" ;;
+  ports)      exec "$S/ports.sh" "$@" ;;
+  ssh|shell)  exec "$S/ssh.sh" "$@" ;;
+  scp|sftp|rsync) exec "$S/transfer.sh" "$cmd" "$@" ;;
+  console)    exec "$S/chamber.sh" console "$@" ;;
+
+  logs)      exec "$S/gateway.sh" logs "$@" ;;
+  save)      exec "$S/gateway.sh" save "$@" ;;
+  ui)        exec "$S/gateway.sh" ui "$@" ;;
+
+  doctor)    exec "$S/doctor.sh" "$@" ;;
+  appliance) exec "$S/appliance.sh" "$@" ;;
+  check)     exec "$S/check.sh" "$@" ;;
+  build)     exec "$S/build.sh" "$@" ;;
+  ca-fetch)  exec "$S/ca-fetch.sh" "$@" ;;
+  project)   exec "$S/project.sh" "$@" ;;
+
+  net-up)    exec "$S/net.sh" up "$@" ;;
+  net-down)  exec "$S/net.sh" down "$@" ;;
+
+  help|-h|--help) usage ;;
+  *) echo "unknown command: $cmd"; echo; usage; exit 1 ;;
+esac

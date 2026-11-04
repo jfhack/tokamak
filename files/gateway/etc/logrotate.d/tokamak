@@ -1,0 +1,27 @@
+/var/log/tokamak/dns.log {
+    # maxsize, not size: size would rotate on size alone and ignore daily.
+    daily
+    maxsize 200M
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    # dnsmasq reopens its log on SIGUSR2; without it the live file stays empty.
+    postrotate
+        /usr/bin/killall -s USR2 dnsmasq 2>/dev/null || true
+    endscript
+}
+
+/var/log/tokamak/flows.mitm {
+    size 500M
+    rotate 5
+    compress
+    delaycompress
+    missingok
+    notifempty
+    # Not copytruncate: it would cut a binary flow stream mid-record.
+    postrotate
+        systemctl restart mitmweb 2>/dev/null || true
+    endscript
+}

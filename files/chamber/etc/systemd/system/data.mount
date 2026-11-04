@@ -1,0 +1,12 @@
+[Unit]
+Description=Project data disk
+ConditionPathExists=/dev/vdb
+
+[Mount]
+What=/dev/vdb
+Where=/data
+Type=ext4
+Options=defaults,nosuid,nodev
+
+[Install]
+WantedBy=multi-user.target

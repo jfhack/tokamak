@@ -1,0 +1,7 @@
+[Match]
+Name=duct0
+
+[Network]
+Address=@DUCT@.1/24
+IPForward=ipv4
+IPv6AcceptRA=no
