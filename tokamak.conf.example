@@ -9,7 +9,7 @@
 #SSHKEY=$HOME/.ssh/tokamak
 
 # Base OS for virt-builder. virt-builder --list for options.
-#OSVER=debian-12
+#OSVER=debian-13
 
 # Subnets. Change if they collide with anything on your host -
 # check with: ip route

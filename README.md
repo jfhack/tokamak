@@ -697,7 +697,7 @@ Which makes the record's own reliability the thing to get right:
   long enough to be interesting. The flow stream rotates by rename-and-restart,
   never `copytruncate`, which would corrupt a binary framed file mid-record.
 
-**No cloud-init.** virt-builder's `debian-12` template is a plain Debian
+**No cloud-init.** virt-builder's `debian-13` template is a plain Debian
 install with no cloud-init, so a NoCloud seed ISO is silently ignored and
 the VM boots unconfigured with no error. `virt-builder` does the
 provisioning itself, and fails loudly.

@@ -17,7 +17,7 @@ DIR_PORTS="${DIR_RUN}/ports"
 SSHKEY="${SSHKEY:-${HOME}/.ssh/tokamak}"
 SSHKEY_PUB="${SSHKEY}.pub"
 
-OSVER="${OSVER:-debian-12}"
+OSVER="${OSVER:-debian-13}"
 DUCT_NET="${DUCT_NET:-10.200.0}"
 WAN_NET="${WAN_NET:-10.100.0}"
 
@@ -141,6 +141,8 @@ ensure_dirs() {
   for d in "${DIR_BASE}" "${DIR_RUN}" "${DIR_DATA}" "${DIR_LOGS}" "${DIR_PORTS}"; do
     [[ -d "$d" ]] || mkdir -p "$d"
   done
+  # libguestfs falls back to /var/tmp when its cache directory is missing.
+  [[ -z "${LIBGUESTFS_CACHEDIR:-}" ]] || mkdir -p "${LIBGUESTFS_CACHEDIR}"
 }
 
 nft_set() {

@@ -52,10 +52,6 @@ echo "    output  : ${OUT}"
 echo
 
 ARGS=(
-  "${OSVER}"
-  --format qcow2
-  --size "${SIZE}"
-  --output "${OUT}"
   --hostname "${WHICH}"
 
   # grub-pc's postinst fails in the build appliance without this.
@@ -94,6 +90,10 @@ nameserver 9.9.9.9'
 
   # Serial console only: sshd allows no root or password login.
   --root-password "password:${ROOT_PASSWORD:-tokamak}"
+
+  # systemd 256+ binds sshd to vsock:22 in any VM with vsock, taking the port
+  # ssh-vsock listens on. Masking the generator leaves ssh-vsock the only way in.
+  --run-command 'mkdir -p /etc/systemd/system-generators && ln -sf /dev/null /etc/systemd/system-generators/systemd-ssh-generator'
 
   --run-command 'sed -i "s/^#*PermitRootLogin.*/PermitRootLogin no/" /etc/ssh/sshd_config'
   --run-command 'sed -i "s/^#*PasswordAuthentication.*/PasswordAuthentication no/" /etc/ssh/sshd_config'
@@ -156,7 +156,30 @@ fi
 # A new gateway has new host keys.
 [[ "${WHICH}" == gateway ]] && rm -f "${KNOWN_HOSTS}"
 
-virt-builder "${ARGS[@]}"
+old_e2fsprogs() {
+  local v
+  v=$(PATH="${PATH}:/usr/sbin:/sbin" e2fsck -V 2>&1 | awk 'NR == 1 {print $2}') || true
+  [[ -n "$v" && "$(printf '%s\n' 1.47.0 "$v" | sort -V | head -1)" != 1.47.0 ]]
+}
+
+if old_e2fsprogs; then
+  # The appliance runs the host's e2fsprogs, which before 1.47 refuses the
+  # orphan_file feature Debian 13 formats with. virt-resize grows only the
+  # partition, and the guest's own resize2fs grows the filesystem.
+  warn "host e2fsprogs is older than 1.47 - the guest grows its own filesystem"
+  UNSIZED="${DIR_BASE}/.${WHICH}.unsized.qcow2"
+  trap 'rm -rf "${STAGE}" "${UNSIZED}" "${OUT}"' EXIT
+  virt-builder "${OSVER}" --format qcow2 --output "${UNSIZED}"
+  qemu-img create -q -f qcow2 "${OUT}" "${SIZE}"
+  virt-resize --format qcow2 --output-format qcow2 \
+    --expand /dev/sda1 --no-expand-content "${UNSIZED}" "${OUT}"
+  rm -f "${UNSIZED}"
+  virt-customize --format qcow2 -a "${OUT}" \
+    --run-command 'resize2fs /dev/sda1' "${ARGS[@]}"
+  trap 'rm -rf "${STAGE}"' EXIT
+else
+  virt-builder "${OSVER}" --format qcow2 --size "${SIZE}" --output "${OUT}" "${ARGS[@]}"
+fi
 
 echo
 say "${OUT}"
