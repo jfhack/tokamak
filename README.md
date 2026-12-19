@@ -702,6 +702,15 @@ install with no cloud-init, so a NoCloud seed ISO is silently ignored and
 the VM boots unconfigured with no error. `virt-builder` does the
 provisioning itself, and fails loudly.
 
+**SSH is post-quantum and strong-only, at both ends.** Every classical key
+exchange is removed, so a connection uses a post-quantum hybrid
+(`mlkem768x25519`, or `sntrup761x25519` with an OpenSSH that predates
+ML-KEM) or fails; `doctor` checks that the host's OpenSSH has one. The
+cipher is AES-256-GCM, and every key is ECDSA P-384: tokamak's own key and
+each guest's single host key. The settings live in `lib/common.sh`, the
+build writes the same ones into the guests' sshd, and `setup` and `build`
+refuse a key of any other type.
+
 ---
 
 ## Verification

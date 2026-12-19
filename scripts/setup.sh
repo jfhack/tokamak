@@ -53,9 +53,12 @@ fi
 
 STEP "ssh key"
 if [[ -f "$SSHKEY_PUB" ]]; then
+  sshkey_ok || die "${SSHKEY_PUB} is not an ECDSA P-384 key, the only kind the images accept.
+      rm ${SSHKEY} ${SSHKEY_PUB}
+  then run ./tokamak setup again."
   ok "${SSHKEY_PUB}"
 else
-  ssh-keygen -t ed25519 -f "$SSHKEY" -C tokamak -N '' >/dev/null
+  ssh-keygen -t ecdsa -b 384 -f "$SSHKEY" -C tokamak -N '' >/dev/null
   ok "created ${SSHKEY}   ${C_DIM}tokamak only; it goes into both images${C_OFF}"
 fi
 

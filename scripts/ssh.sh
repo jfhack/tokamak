@@ -66,4 +66,4 @@ say "vsock cid $(vm_cid "$NAME"):22 -> 127.0.0.1:${SSHPORT}"
 ssh_bridge "$NAME"
 exec ssh -p "$SSHPORT" -i "$SSHKEY" \
   -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-  plasma@127.0.0.1 "$@"
+  "${SSH_CRYPTO[@]}" plasma@127.0.0.1 "$@"

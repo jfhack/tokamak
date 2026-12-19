@@ -16,6 +16,22 @@ DIR_PORTS="${DIR_RUN}/ports"
 
 SSHKEY="${SSHKEY:-${HOME}/.ssh/tokamak}"
 SSHKEY_PUB="${SSHKEY}.pub"
+SSHKEY_GEN="ssh-keygen -t ecdsa -b 384 -f ${SSHKEY} -C tokamak -N ''"
+
+# Both ends: post-quantum key exchange only, AES-256, P-384 keys.
+SSH_KEX='-curve25519-*,ecdh-*,diffie-hellman-*'
+SSH_CIPHERS=aes256-gcm@openssh.com
+SSH_KEYALG=ecdsa-sha2-nistp384
+SSH_CRYPTO=(
+  -o "KexAlgorithms=${SSH_KEX}"
+  -o "Ciphers=${SSH_CIPHERS}"
+  -o "HostKeyAlgorithms=${SSH_KEYALG}"
+  -o "PubkeyAcceptedAlgorithms=${SSH_KEYALG}"
+)
+
+sshkey_ok() {
+  [[ "$(ssh-keygen -l -f "${SSHKEY_PUB}" 2>/dev/null | awk '{print $1, $NF}')" == "384 (ECDSA)" ]]
+}
 
 OSVER="${OSVER:-debian-13}"
 DUCT_NET="${DUCT_NET:-10.200.0}"
@@ -141,7 +157,7 @@ ensure_dirs() {
   for d in "${DIR_BASE}" "${DIR_RUN}" "${DIR_DATA}" "${DIR_LOGS}" "${DIR_PORTS}"; do
     [[ -d "$d" ]] || mkdir -p "$d"
   done
-  # libguestfs falls back to /var/tmp when its cache directory is missing.
+  # libguestfs uses /var/tmp if this is missing.
   [[ -z "${LIBGUESTFS_CACHEDIR:-}" ]] || mkdir -p "${LIBGUESTFS_CACHEDIR}"
 }
 
@@ -176,7 +192,8 @@ gw_ssh_opts() {
     -i "$SSHKEY" \
     -o "UserKnownHostsFile=${KNOWN_HOSTS}" \
     -o StrictHostKeyChecking=accept-new \
-    -o ConnectTimeout=10
+    -o ConnectTimeout=10 \
+    "${SSH_CRYPTO[@]}"
 }
 
 vm_running() { virsh domstate "$1" 2>/dev/null | grep -q running; }
@@ -263,6 +280,10 @@ Host ${vm}${alias}
     StrictHostKeyChecking no
     UserKnownHostsFile /dev/null
     LogLevel ERROR
+    KexAlgorithms ${SSH_KEX}
+    Ciphers ${SSH_CIPHERS}
+    HostKeyAlgorithms ${SSH_KEYALG}
+    PubkeyAcceptedAlgorithms ${SSH_KEYALG}
 CFGEOF
   done
   chmod 0600 "$cfg"
@@ -273,7 +294,7 @@ guest_ssh() {
   ssh -p "$(vm_sshport "$name")" -i "$SSHKEY" \
       -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
       -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes \
-      plasma@127.0.0.1 "$@"
+      "${SSH_CRYPTO[@]}" plasma@127.0.0.1 "$@"
 }
 
 guest_wait() {

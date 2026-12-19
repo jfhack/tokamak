@@ -72,7 +72,14 @@ fi
 
 say "ssh key"
 chk "$SSHKEY_PUB" "test -f '$SSHKEY_PUB'"
-[[ -f "$SSHKEY_PUB" ]] || echo "    ssh-keygen -t ed25519 -f $SSHKEY -C tokamak -N ''"
+if [[ ! -f "$SSHKEY_PUB" ]]; then
+  echo "    ${SSHKEY_GEN}"
+elif ! sshkey_ok; then
+  warn "not an ECDSA P-384 key - the images accept no other"
+  echo "    rm ${SSHKEY} ${SSHKEY_PUB} && ${SSHKEY_GEN}"
+fi
+chk "OpenSSH has a post-quantum key exchange" \
+  "ssh -F /dev/null -G -o 'KexAlgorithms=${SSH_KEX}' x | grep -E '^kexalgorithms (mlkem|sntrup)'"
 
 say "networks"
 for net in wan duct; do

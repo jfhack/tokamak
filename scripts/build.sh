@@ -18,7 +18,10 @@ FILES="${TOKAMAK_REPO}/files/${WHICH}"
 [[ -d "${FILES}" ]] || die "${FILES} missing"
 [[ -e "${OUT}"   ]] && die "${OUT} exists. Remove it first to rebuild."
 [[ -f "${SSHKEY_PUB}" ]] || die "no ssh key at ${SSHKEY_PUB}
-   ssh-keygen -t ed25519 -f ${SSHKEY} -C tokamak -N ''"
+   ${SSHKEY_GEN}"
+sshkey_ok || die "${SSHKEY_PUB} is not an ECDSA P-384 key, the only kind the images accept
+   rm ${SSHKEY} ${SSHKEY_PUB}
+   ${SSHKEY_GEN}"
 [[ -w "${DIR_BASE}" ]] || die "${DIR_BASE} not writable by $(id -un). Run bootstrap.sh."
 
 STAGE=$(mktemp -d); trap 'rm -rf "${STAGE}"' EXIT
@@ -91,12 +94,23 @@ nameserver 9.9.9.9'
   # Serial console only: sshd allows no root or password login.
   --root-password "password:${ROOT_PASSWORD:-tokamak}"
 
-  # systemd 256+ binds sshd to vsock:22 in any VM with vsock, taking the port
-  # ssh-vsock listens on. Masking the generator leaves ssh-vsock the only way in.
+  # systemd 256+ would take vsock:22 from ssh-vsock.
   --run-command 'mkdir -p /etc/systemd/system-generators && ln -sf /dev/null /etc/systemd/system-generators/systemd-ssh-generator'
 
   --run-command 'sed -i "s/^#*PermitRootLogin.*/PermitRootLogin no/" /etc/ssh/sshd_config'
   --run-command 'sed -i "s/^#*PasswordAuthentication.*/PasswordAuthentication no/" /etc/ssh/sshd_config'
+
+  # Only lib/common.sh's algorithms, one P-384 host key. First file read wins.
+  --run-command 'rm -f /etc/ssh/ssh_host_*'
+  --run-command 'ssh-keygen -q -t ecdsa -b 384 -N "" -C "" -f /etc/ssh/ssh_host_ecdsa384_key'
+  --write "/etc/ssh/sshd_config.d/00-tokamak.conf:HostKey /etc/ssh/ssh_host_ecdsa384_key
+HostKeyAlgorithms ${SSH_KEYALG}
+PubkeyAcceptedAlgorithms ${SSH_KEYALG}
+KexAlgorithms ${SSH_KEX}
+Ciphers ${SSH_CIPHERS}
+"
+  --run-command 'grep -q "^Include /etc/ssh/sshd_config.d/" /etc/ssh/sshd_config'
+  --run-command 'mkdir -p /run/sshd && sshd -t'
 )
 
 if [[ "${WHICH}" == gateway ]]; then
@@ -163,9 +177,7 @@ old_e2fsprogs() {
 }
 
 if old_e2fsprogs; then
-  # The appliance runs the host's e2fsprogs, which before 1.47 refuses the
-  # orphan_file feature Debian 13 formats with. virt-resize grows only the
-  # partition, and the guest's own resize2fs grows the filesystem.
+  # Host e2fsprogs < 1.47 can't resize Debian 13's ext4; the guest's own does.
   warn "host e2fsprogs is older than 1.47 - the guest grows its own filesystem"
   UNSIZED="${DIR_BASE}/.${WHICH}.unsized.qcow2"
   trap 'rm -rf "${STAGE}" "${UNSIZED}" "${OUT}"' EXIT
