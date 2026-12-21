@@ -12,6 +12,7 @@ DIR_BASE="${TOKAMAK_ROOT}/base"
 DIR_RUN="${TOKAMAK_ROOT}/run"
 DIR_DATA="${TOKAMAK_ROOT}/data"
 DIR_LOGS="${TOKAMAK_ROOT}/logs"
+DIR_FROZEN="${TOKAMAK_ROOT}/frozen"
 DIR_PORTS="${DIR_RUN}/ports"
 
 SSHKEY="${SSHKEY:-${HOME}/.ssh/tokamak}"
@@ -120,6 +121,38 @@ chamber_vms() {
     [[ "$n" == "$GATEWAY_NAME" ]] && continue
     printf '%s\n' "$n"
   done
+}
+
+# Holds state (saved memory), root.qcow2, domain.xml and base.
+frozen_dir() { printf '%s/%s' "$DIR_FROZEN" "$1"; }
+vm_frozen()  { [[ -f "$(frozen_dir "$1")/state" ]]; }
+
+frozen_vms() {
+  local d
+  for d in "${DIR_FROZEN}"/*/; do
+    if [[ -f "${d}state" ]]; then basename "$d"; fi
+  done
+}
+
+frozen_desc() {
+  local d; d=$(frozen_dir "$1")
+  printf 'frozen %s, %s' \
+    "$(date -r "${d}/state" '+%Y-%m-%d %H:%M')" \
+    "$(du -sh "$d" 2>/dev/null | cut -f1)"
+}
+
+# An overlay read over any base but its own is a corrupt disk.
+base_id() { stat -c '%i %s %Y' "${DIR_BASE}/chamber.qcow2" 2>/dev/null || true; }
+
+confirm_word() {
+  if [[ ! -t 0 ]]; then
+    warn "not a terminal - kept ${2} (${3:-re-run with --yes})"
+    return 1
+  fi
+  local a
+  printf '  %stype %s to remove %s:%s ' "$C_WARN" "$1" "$2" "$C_OFF"
+  read -r a
+  [[ "$a" == "$1" ]] || { say "kept ${2}"; return 1; }
 }
 
 qemu_machine() {

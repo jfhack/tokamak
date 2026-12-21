@@ -48,7 +48,7 @@ gw_state() {
   fi
 }
 
-vms() { { printf '%s\n' "$NAME"; chamber_vms; } | awk '!seen[$0]++'; }
+vms() { { printf '%s\n' "$NAME"; chamber_vms; frozen_vms; } | awk '!seen[$0]++'; }
 
 chamber_state() {
   if [[ ! -f "${DIR_BASE}/chamber.qcow2" ]]; then
@@ -56,7 +56,7 @@ chamber_state() {
     return
   fi
 
-  local vm disk proj peer tg first=1 label
+  local vm disk proj peer tg first=1 label vmf
   for vm in $(vms); do
     label=chamber; (( first )) || label=""
     first=0
@@ -73,6 +73,12 @@ chamber_state() {
       [[ -n "$tg" ]] && peer+="  ${C_OK}${tg}${C_OFF}"
       row "$label" up "$C_OK" \
         "${vm}  cid $(vm_cid "$vm")  ssh ${C_DIM}:$(vm_sshport "$vm")${C_OFF}  ${peer}  ${C_DIM}project ${proj:-?}${C_OFF}"
+      if [[ -f "${DIR_RUN}/${vm}.resumed" ]]; then
+        row "" "" "" "${C_DIM}resumed, not a fresh boot: frozen $(cat "${DIR_RUN}/${vm}.resumed")${C_OFF}"
+      fi
+    elif vm_frozen "$vm"; then
+      vmf=""; [[ "$vm" == "$CHAMBER_NAME" ]] || vmf=" --vm ${vm}"
+      row "$label" frozen "" "${vm}   $(frozen_desc "$vm")   ${C_DIM}./tokamak up${vmf} resumes it${C_OFF}"
     else
       row "$label" down "$C_DIM" "${vm}   ${C_DIM}every boot is a fresh overlay${C_OFF}"
     fi
@@ -113,10 +119,14 @@ ports_state() {
   ports_load
   local vm first=1 label
   for vm in $(vms); do
+    if vm_frozen "$vm" && ! vm_running "$vm"; then continue; fi
     label=ports; (( first )) || label=""
     first=0
     ports_state_one "$vm" "$label"
   done
+  if (( first )); then
+    row ports "-" "$C_DIM" "${C_DIM}none while frozen; up wires them when it resumes${C_OFF}"
+  fi
   echo "    ${C_DIM}          ./tokamak ports [--vm <name>]${C_OFF}"
 }
 
@@ -166,6 +176,7 @@ elif any_running; then
   echo "    next   ./tokamak ssh       a shell in the chamber"
   echo "           ./tokamak logs      what it is asking the network for"
   echo "           ./tokamak stop      when you are done for the day"
+  echo "           ./tokamak freeze    or this, to resume tomorrow where you left off"
 else
   echo "    next   ./tokamak up        networks, gateway, chamber, forwards"
 fi

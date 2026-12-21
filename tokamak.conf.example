@@ -47,6 +47,9 @@
 # How long `tokamak up` waits for the chamber's sshd before wiring forwards.
 #CHAMBER_BOOT_WAIT=120
 
+# How long `tokamak stop` waits for a clean shutdown before powering off.
+#CHAMBER_STOP_WAIT=30
+
 # Host port the chamber's ssh lands on. This moves the built-in vsock bridge
 # itself, so `tokamak ssh`, `ssh --config`, scp, rsync and check all follow
 # it - which is what you want for ssh, rather than an `out 22` rule that
@@ -68,7 +71,7 @@
 # port, forward directory - is derived from a VM's name.
 #CHAMBER_NAME=chamber01
 
-# Which VM a run acts on. Per run, which is the better way: ./tokamak up --vm agent02
+# Which VM a run acts on. Per run, which is the better way: ./tokamak up --vm chamber02
 # Deliberately separate from CHAMBER_NAME: pointing a run at another VM must
 # not make that VM "the primary", or it would claim SSH_LOCAL_PORT and
 # collide with the VM that already holds it.
@@ -116,8 +119,9 @@
 # --------------------------------------------------------------- egress
 #
 # Ports the chamber may reach on the internet WITHOUT passing through
-# mitmproxy. 80 and 443 are always intercepted and never appear here, so
-# this list is exactly the traffic you will not be able to read.
+# mitmproxy. 80 and 443 are redirected into mitmproxy before this list is
+# read, so listing them changes nothing, and everything else here is
+# exactly the traffic you will not be able to read.
 #
 # Adding 22 enables git-over-ssh. Everything else is logged and dropped.
 # Change it and run `./tokamak gateway fw` - no rebuild.

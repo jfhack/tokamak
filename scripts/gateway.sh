@@ -27,8 +27,8 @@ DROP_LEGEND='  DUCT-PRIVATE-DROP   chamber -> an RFC1918 address (your LAN, the 
   DUCT-DOT-DROP       chamber -> DNS-over-TLS, which would dodge the query log
   DUCT-EGRESS-DROP    chamber -> a port that is not on the egress allowlist
   DUCT-INPUT-DROP     chamber -> a service on the gateway it may not use
-  GW-PRIVATE-DROP    the gateway itself -> your LAN (should never appear)
-  FWD-DROP           anything else that reached the end of the forward chain'
+  GW-PRIVATE-DROP     the gateway itself -> your LAN (should never appear)
+  FWD-DROP            anything else that reached the end of the forward chain'
 DROP_GREP='DUCT-|GW-|FWD-DROP'
 
 case "${1:-start}" in

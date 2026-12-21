@@ -26,7 +26,7 @@ const groups = [
 			{
 				slug: 'starting-and-stopping',
 				section: 'Starting and stopping',
-				description: 'One command starts everything; stop and down are the two ways to end.',
+				description: 'One command starts everything; stop, freeze and down are the three ways to end.',
 			},
 		],
 	},

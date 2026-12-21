@@ -80,15 +80,21 @@ After that, a day looks like this:
 ./tokamak ssh               # into the chamber, over vsock
 ./tokamak status            # what is running, and what to type next
 ./tokamak logs              # DNS queries; `logs blocked` for what was denied
-./tokamak stop              # done for today; tomorrow `up` brings it back
+./tokamak stop              # done for today; tomorrow `up` boots a fresh chamber
+./tokamak freeze            # or keep the chamber as it is; tomorrow `up` resumes it
 ./tokamak down              # or end clean: stop, then clear the run state
 ```
 
-`stop` deletes nothing, so tomorrow picks up where today left off. `down`
-stops too, then throws away everything tokamak generated to run: the
+`stop` shuts the chamber down cleanly and discards its root disk, so
+tomorrow's chamber is a fresh boot and `/data` is what carries over:
+software you installed and files in your home directory are gone. When an
+experiment needs more than a day, end it with `freeze` instead, which saves
+the whole chamber, memory and running processes included, and the next `up`
+resumes it where it was (see [Freezing a chamber](#freezing-a-chamber)).
+`down` stops too, then throws away everything tokamak generated to run: the
 chamber's overlay, the rendered domain XML, the gateway's definition, the
 networks and the forwards. The next `up` rebuilds all of it from this repo.
-Neither one touches the base images or the project disk, so the work in
+None of them touches the base images or the project disk, so the work in
 `/data` is still there; removing those takes a flag and a typed word (see
 [Starting and stopping](#starting-and-stopping)).
 
@@ -122,12 +128,13 @@ with the link, drop the `./`.
 
 ## Starting and stopping
 
-There is one command to start everything and two ways to end, which differ
-only in how much of what the tokamak generated is still there in the morning.
+There is one command to start everything and three ways to end, which differ
+in what is still there in the morning.
 
 ```bash
 ./tokamak up          # networks, gateway, chamber, forwards - in that order
-./tokamak stop        # stop everything, delete nothing
+./tokamak stop        # stop everything; tomorrow's chamber is a fresh boot
+./tokamak freeze      # stop everything, but keep the chamber exactly as it is
 ./tokamak down        # stop, and clear the run state
 ```
 
@@ -138,7 +145,7 @@ part of the tokamak, and a couple of flags:
 
 ```bash
 ./tokamak up gateway        # just that; also `net`, `chamber`, `ports`
-./tokamak up --fresh        # recycle the chamber even though it is running
+./tokamak up --fresh        # a clean boot even if the chamber is running or frozen
 ./tokamak up --no-ports     # boot with the boundary shut
 ./tokamak up --project beta # a different project disk
 ```
@@ -148,11 +155,13 @@ record, so the chamber has no network at all until it is up; `up` waits for
 the gateway's lease, then for the chamber's sshd, and only then wires the
 forwards. That is what makes "up finished" mean "you can work".
 
-**`stop` is the end of a working day.** Forwards are closed, the chamber is
-destroyed (it is transient, so that costs the overlay and nothing else),
-and the gateway is shut down *cleanly*, because the DNS log and the flow
-file live on its disk and are still there tomorrow. The networks stay
-defined. Nothing is deleted.
+**`stop` is the end of a working day.** Forwards are closed and the chamber
+is shut down *cleanly*, so whatever it was writing reaches `/data`; it is
+powered off only if it ignores the signal for `CHAMBER_STOP_WAIT` seconds
+(30). Its overlay is then discarded, which is what makes tomorrow's chamber
+a fresh boot. The gateway is shut down cleanly too, because the DNS log and
+the flow file live on its disk and are still there tomorrow. The networks
+stay defined.
 
 **`down` is the start of a clean slate.** Everything `stop` does, and then
 the run state goes too: the chamber overlay, the rendered domain XML, the
@@ -166,8 +175,9 @@ What `down` will not touch unless you name it, because nothing recreates it:
 ./tokamak down --images     # base images. ~25 min to rebuild, and this is
                             # also the gateway's disk: dns log, flows, CA
 ./tokamak down --data       # project disks - everything made in the chamber
+./tokamak down --frozen     # frozen chambers under var/frozen/
 ./tokamak down --logs       # records already saved under var/logs/
-./tokamak down --all        # all three
+./tokamak down --all        # all four
 ```
 
 Each of those asks you to type a word first (`--yes` to skip, and without a
@@ -177,6 +187,46 @@ is `./tokamak down --all` followed by `./tokamak setup`.
 If you want this run's record on the host before you stop, `./tokamak save`
 pulls it to `var/logs/`, and `save --rotate` starts the next run's from
 empty.
+
+### Freezing a chamber
+
+Some work does not fit in a day. `freeze` ends the day like `stop`, except
+the chamber is kept instead of shut down: its memory and device state are
+saved next to its root disk in `var/frozen/<name>/`, and the host can power
+off. The next `up` resumes it rather than booting it, with every process
+still running, every package still installed and everything in your home
+directory where you left it.
+
+```bash
+./tokamak freeze                  # every chamber; the gateway shuts down as with stop
+./tokamak freeze --vm chamber02   # just that one, and the gateway stays up
+./tokamak up                      # resumes it; --vm <name> for another chamber
+```
+
+A resume is not a boot, and nothing else ever reads a frozen chamber: a
+fresh boot never sees it, and `stop` still resets a chamber. `status`
+marks a resumed chamber as such until its next fresh boot. A frozen chamber
+stays frozen until you resume or discard it:
+
+- `stop` and `down` leave it alone. `up --fresh` and `down --frozen`
+  discard it, and both ask you to type `frozen` first.
+- Its project disk is still mounted inside it, so `up` refuses to attach
+  that disk to any other chamber until it resumes and stops.
+- It costs disk space about the size of the memory it was using, on top
+  of its root overlay. `status` shows the total.
+
+What a resume does not bring back:
+
+- **Network connections.** Any connection that was open at freeze time is
+  gone by the time the chamber resumes, and programs that hold one see it
+  drop. Forwards are closed before the freeze, and `up` wires them again.
+- **The time.** The chamber's clock stops while it is frozen. `up` sets it
+  from the host straight after resuming, so TLS works again at once.
+- **A rebuilt base.** The root overlay is a layer over the base image it
+  was made from, and over a rebuilt one it reads as a corrupt disk, so
+  `up` refuses to resume it. A host QEMU upgrade can also make a resume
+  fail. Either way the frozen state stays intact, and `up --fresh` boots
+  clean instead.
 
 ---
 
@@ -199,9 +249,9 @@ The primary chamber (`CHAMBER_NAME`, default `chamber01`) keeps the well-known
 ssh port; every other chamber derives its own. `./tokamak ssh --config` writes
 one `Host` block per chamber, so a single `Include` covers all of them.
 
-`--vm <name>` scopes `ssh`, `ports`, `check` and `stop` to one chamber. A bare
-`stop` stops all of them; `stop --vm <name>` stops that one and leaves the
-shared gateway alone.
+`--vm <name>` scopes `ssh`, `ports`, `check`, `stop` and `freeze` to one
+chamber. A bare `stop` or `freeze` acts on all of them; with `--vm <name>` it
+acts on that one and leaves the shared gateway alone.
 
 ### They cannot see each other
 
@@ -438,11 +488,13 @@ provides. Either way the host port must be **≥ 1024**: binding a privileged
 port needs root, and nothing in tokamak does.
 
 Two things worth knowing. **Put it in `/data`**: that is the project disk,
-the only thing that survives `tokamak stop`, or any other reboot of the VM;
-anything else is discarded on the next boot. And **host-key checking is off in that config on purpose**:
-the chamber is transient, so every boot has a new key and continuity carries
-no signal, while the transport is a point-to-point vsock channel with no
-network in the middle for anything to sit in.
+and the only thing a fresh boot keeps. `tokamak stop` discards everything
+else; a reboot from inside the chamber does not, and a frozen chamber keeps
+it all until it next boots fresh. And **host-key checking is off in that
+config on purpose**: every chamber boots the same image with the same host
+key, and a rebuild changes it, so the key carries no signal, while the
+transport is a point-to-point vsock channel with no network in the middle
+for anything to sit in.
 
 ### What the chamber sees
 
@@ -468,7 +520,7 @@ Network traffic leaving the tokamak is an allowlist, not a blanket accept:
 ```bash
 EGRESS_TCP=80,443        # 80/443 are redirected into mitmproxy anyway
 EGRESS_UDP=123           # NTP; without it the clock drifts and TLS breaks
-./tokamak gateway fw    # apply, no rebuild, checked before it is committed
+./tokamak gateway fw     # apply, no rebuild, checked before it is committed
 ```
 
 Since 80 and 443 never reach the forward chain (they are redirected into
@@ -506,7 +558,8 @@ DUCT-DNS-BYPASS     -> a resolver other than the gateway
 DUCT-DOT-DROP       -> DNS-over-TLS, which would dodge the query log
 DUCT-EGRESS-DROP    -> a port that is not on the egress allowlist
 DUCT-INPUT-DROP     -> a service on the gateway it may not use
-GW-PRIVATE-DROP    -> the gateway itself reaching for your LAN; should never appear
+GW-PRIVATE-DROP     -> the gateway itself reaching for your LAN; should never appear
+FWD-DROP            -> anything else that reached the end of the forward chain
 ```
 
 `save` matters because the chamber VM is transient and the gateway is not:
@@ -599,25 +652,26 @@ self-test checks tcp, not just icmp.
 ## Layout
 
 ```
-tokamak                    single entrypoint; run it with no args for help
+tokamak                     single entrypoint; run it with no args for help
 bootstrap.sh                one-time root setup
-tokamak.conf.example       copy to tokamak.conf to override defaults
-tokamak.ports.example      copy to tokamak.ports; what crosses the boundary
+tokamak.conf.example        copy to tokamak.conf to override defaults
+tokamak.ports.example       copy to tokamak.ports; what crosses the boundary
 
 lib/common.sh               path resolution, MAC/CID derivation, rendering
 lib/ports.sh                the port map: parsing, both socat legs
 scripts/                    one file per subcommand
-  setup.sh                    day zero, in order, skipping what is done
-  up.sh stop.sh down.sh       the lifecycle; up.sh is mostly four calls
-  status.sh                   read-only; never opens an ssh connection
+  setup.sh                      day zero, in order, skipping what is done
+  up.sh stop.sh down.sh         the lifecycle; up.sh is mostly four calls
+  status.sh                     read-only; never opens an ssh connection
   net.sh gateway.sh chamber.sh  one service each
 templates/*.xml.in          domain and network XML, rendered at run time
 files/gateway/              overlay copied into the gateway image
-files/chamber/                overlay copied into the chamber image
-var/                        images, overlays, project disks   (gitignored)
+files/chamber/              overlay copied into the chamber image
+var/                        images, overlays, project disks, frozen chambers
+                            (gitignored)
 
 docs/                       the web docs, built from this README
-  astro.config.mjs            which README section becomes which page
+  astro.config.mjs              which README section becomes which page
 assets/                     the logo: SVG sources, PNG and ICO renders
 .github/workflows/docs.yml  builds docs/ and publishes it to GitHub Pages
 ```
@@ -648,6 +702,10 @@ networking depends on those hashes agreeing between build and launch.
 **Transient domains.** `virsh create`, not `virsh define`. Snapshots are
 unnecessary: every launch discards the qcow2 overlay and makes a new one
 from an immutable `chmod 0444` base. Every boot is pristine, in ~5ms.
+`freeze` keeps a chamber without changing that: libvirt saves the running
+domain beside its overlay, `up` restores it, and the domain stays transient.
+A restore resumes the chamber that was frozen, and a boot never starts from
+what a freeze kept.
 
 **Raw disk, not a shared directory.** A virtiofs share would be the one
 writable thing surviving every reset: exactly where a payload would sit to
@@ -798,6 +856,10 @@ keep saying so:
 - **`out` bound to `0.0.0.0`** publishes a chamber service to your LAN. It
   needs `PORTS_ALLOW_LAN_BIND=1`, and `check` reports it as a failure every
   time, on purpose.
+- **A frozen chamber is its memory, in a file on the host.** Whatever the
+  chamber held in memory at freeze time, tokens included, sits in
+  `var/frozen/<name>/` until you resume or discard it. Only QEMU reads it,
+  to resume.
 
 ---
 
@@ -868,7 +930,18 @@ but a socat left from an interrupted run will refuse the next bind.
 **Something is wedged and you want a clean start without a rebuild**:
 `./tokamak down && ./tokamak up`. That re-renders the domain XML, the
 networks and the overlay from this repo, and keeps the images, the project
-disk and the gateway's record. `./tokamak restart` is the same pair.
+disk and the gateway's record. `./tokamak restart` is the lighter pair,
+`stop` then `up`: the chamber still boots fresh, but the gateway's definition
+and the networks stay as they were. A frozen chamber is kept too, and the next `up` resumes it; if the frozen
+chamber is the wedged part, `./tokamak up --fresh` boots it clean instead.
+
+**A frozen chamber will not resume**: `up` says why and leaves the frozen
+state as it was, so a cause you can fix (a project disk that has moved, a
+trunk network libvirt could not start) only needs `up` again afterwards.
+Two causes are final: a rebuilt base image, because the chamber's disk only
+reads over the base it was made from, and a QEMU upgrade whose QEMU cannot
+load what the old one saved. `./tokamak up --fresh` discards the frozen
+state and boots clean.
 
 **Something the chamber needs is being dropped**: check the egress allowlist
 before assuming DNS or the proxy:

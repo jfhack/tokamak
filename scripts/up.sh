@@ -9,14 +9,14 @@
 #   net       the two libvirt networks
 #   gateway   DHCP, DNS, NAT, and the record. The chamber has no network at
 #             all until this is up, so it goes first and we wait for a lease
-#   chamber     a transient VM on a pristine overlay
+#   chamber   a transient VM on a pristine overlay, or a frozen one resumed
 #   ports     the forwards named in tokamak.ports, host leg and guest leg
 #
 # Run it as often as you like: a service that is already up is reported and
 # skipped, which is what makes this safe to use as "is everything running?".
 #
 #   up gateway        just that one service (any subset works)
-#   up --fresh        recycle the chamber even if it is running
+#   up --fresh        recycle the chamber; a frozen one asks first
 #   up --no-ports     boot with the boundary shut
 #
 # MORE THAN ONE CHAMBER VM
@@ -55,7 +55,7 @@ while (( $# )); do
     -h|--help)          sed -n '2,37p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'; exit 0 ;;
     net|networks)       SERVICES+=(net) ;;
     gw|gateway)         SERVICES+=(gateway) ;;
-    chamber|vm)           SERVICES+=(chamber) ;;
+    chamber|vm)         SERVICES+=(chamber) ;;
     ports|forwards)     SERVICES+=(ports) ;;
     -*) die "unknown option: $1" ;;
     *)  die "unknown service: $1   (net, gateway, chamber, ports)" ;;

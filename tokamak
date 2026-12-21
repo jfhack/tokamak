@@ -9,8 +9,10 @@ tokamak - a KVM confinement rig: run untrusted work in a chamber and read
           everything it does on the way out (nested virt not required)
 
   every day
-    up [service]        start everything: networks, gateway, chamber, forwards
-                          --fresh      recycle the chamber even if it is running
+    up [service]        start everything: networks, gateway, chamber, forwards;
+                          a frozen chamber is resumed rather than booted
+                          --fresh      a clean boot even if the chamber is running
+                                       or frozen (a frozen one asks first)
                           --no-ports   boot with the boundary shut
     status              what is running, and what to type next
     coil                what is confining each chamber, in one screen
@@ -21,11 +23,15 @@ tokamak - a KVM confinement rig: run untrusted work in a chamber and read
     check               the security boundary test suite
 
   ending
-    stop                stop everything, keep it all for tomorrow
+    stop                shut everything down; the next up boots a fresh
+                          chamber, and /data is what carries over
+    freeze              stop, but keep the chamber exactly as it is: memory,
+                          processes, ~, installed software. up resumes it
     down                stop, and clear the run state - next `up` is clean
     down --images       ...and remove the base images  (rebuild is ~25 min)
     down --data         ...and remove the project disks (everything you made)
-    down --all          images, project disks and saved records
+    down --frozen       ...and discard frozen chambers
+    down --all          images, project disks, frozen chambers, saved records
     save [--rotate]     pull this run's record to var/logs/ before you stop
 
   first run
@@ -36,7 +42,7 @@ tokamak - a KVM confinement rig: run untrusted work in a chamber and read
   more than one chamber VM
     up --vm <name> --project <p>  a second VM, on its own project disk
     ssh|ports|check --vm <name>   act on that one
-    stop                          stops every VM; --vm <name> for just one
+    stop|freeze                   every VM; --vm <name> for just one
 
     They are isolated from each other by default: no L2 path on virbr-duct,
     and no route through the gateway either. Each VM derives its own MAC,
@@ -60,12 +66,12 @@ tokamak - a KVM confinement rig: run untrusted work in a chamber and read
   the parts, when you want one and not the lot
     net up|down|status
     gateway start|stop|kill|ip|ssh|console|ui|fw
-    chamber up|down|console [name]
+    chamber up|down|freeze|console [name]
     trunk list|up <group>|down [group]
     coil [apply]                  the policy; apply pushes egress, no rebuild
     ports up|down [name] | in <p> <host:p> | out <p> [host:p] | edit
     build gateway|chamber         ca-fetch           project <name> <size>
-    ssh --config                    ssh_config for plain ssh/scp/rsync/git
+    ssh --config                  ssh_config for plain ssh/scp/rsync/git
 
 first run, in full:
     sudo ./bootstrap.sh       the one root step
@@ -74,7 +80,8 @@ first run, in full:
 a day:
     ./tokamak up              ready to work
     ./tokamak ssh
-    ./tokamak stop            tomorrow: ./tokamak up
+    ./tokamak stop            tomorrow: ./tokamak up, a fresh chamber
+    ./tokamak freeze          or this, and tomorrow up resumes it as it was
 USAGE
 }
 
@@ -82,6 +89,7 @@ cmd="${1:-help}"; shift || true
 case "$cmd" in
   up|start)  exec "$S/up.sh" "$@" ;;
   stop)      exec "$S/stop.sh" "$@" ;;
+  freeze)    exec "$S/stop.sh" --freeze "$@" ;;
   down)      exec "$S/down.sh" "$@" ;;
   restart)   "$S/stop.sh" --no-hint "$@"; exec "$S/up.sh" "$@" ;;
   status|ps) exec "$S/status.sh" "$@" ;;
