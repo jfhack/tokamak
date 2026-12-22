@@ -224,9 +224,10 @@ What a resume does not bring back:
   from the host straight after resuming, so TLS works again at once.
 - **A rebuilt base.** The root overlay is a layer over the base image it
   was made from, and over a rebuilt one it reads as a corrupt disk, so
-  `up` refuses to resume it. A host QEMU upgrade can also make a resume
-  fail. Either way the frozen state stays intact, and `up --fresh` boots
-  clean instead.
+  `up` refuses to resume it. Each build writes a new `var/base/chamber.id`,
+  so a copy of `var` still resumes. A host QEMU upgrade can also make a
+  resume fail. Either way the frozen state stays intact, and `up --fresh`
+  boots clean instead.
 
 ---
 

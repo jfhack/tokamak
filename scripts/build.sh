@@ -199,6 +199,7 @@ say "${OUT}"
 sha256sum "${OUT}"
 
 if [[ "${WHICH}" == chamber ]]; then
+  cat /proc/sys/kernel/random/uuid > "${DIR_BASE}/chamber.id"
   chmod 0444 "${OUT}"
   ok "base marked read-only"
   echo

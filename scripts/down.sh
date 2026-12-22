@@ -100,7 +100,7 @@ if (( RM_IMAGES )); then
       && echo "    ${C_WARN}frozen chambers cannot resume over a rebuilt base${C_OFF}"
     if confirm images "the base images"; then
       chmod 0644 "${DIR_BASE}"/*.qcow2 2>/dev/null || true
-      rm -f "${DIR_BASE:?}"/*.qcow2
+      rm -f "${DIR_BASE:?}"/*.qcow2 "${DIR_BASE}/chamber.id"
       ok "images removed   ${C_DIM}next: ./tokamak setup${C_OFF}"
     fi
   fi

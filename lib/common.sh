@@ -144,8 +144,8 @@ frozen_desc() {
     "$(du -sh "$d" 2>/dev/null | cut -f1)"
 }
 
-# An overlay read over any base but its own is a corrupt disk.
-base_id() { stat -c '%i %s %Y' "${DIR_BASE}/chamber.qcow2" 2>/dev/null || true; }
+# Each build writes a new id; an overlay over any other base reads as corrupt.
+base_id() { cat "${DIR_BASE}/chamber.id" 2>/dev/null || true; }
 
 confirm_word() {
   if [[ ! -t 0 ]]; then
