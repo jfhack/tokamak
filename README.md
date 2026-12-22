@@ -6,9 +6,9 @@ where **nested virtualisation is disabled**.
 **Documentation:** https://jfhack.github.io/tokamak/
 
 Whatever goes in a chamber has exactly one way out, and everything crossing
-it is logged and readable: every DNS query, every TLS body, and every packet
-dropped for trying to go somewhere else. An AI agent, a build, a dependency
-you have not read: the chamber does not care what it is confining.
+it is logged and readable: every DNS query, every HTTPS request, and every
+packet dropped for trying to go somewhere else. An AI agent, a build, a
+dependency you have not read: the chamber does not care what it is confining.
 
 Portable: no absolute paths anywhere in the repo. Clone it to any directory
 on any Debian/Ubuntu machine, run `bootstrap.sh` once, and go.
@@ -536,10 +536,10 @@ not on the list is logged as `DUCT-EGRESS-DROP` and dropped.
 ```bash
 ./tokamak logs                    # DNS queries, live
 ./tokamak logs blocked            # what the chamber tried and was refused
-./tokamak logs mitm               # mitmproxy's own log
+./tokamak logs mitm               # one line per http/https request, live
 ./tokamak logs all                # queries and denials interleaved
 
-./tokamak ui                      # mitmweb at http://127.0.0.1:8081
+./tokamak ui                      # mitmweb on the record so far, at 127.0.0.1:8081
 ./tokamak save                    # pull it all to var/logs/gateway-<ts>/
 ./tokamak save --rotate           # ...and start the next run from empty
 ```
@@ -564,8 +564,22 @@ FWD-DROP            -> anything else that reached the end of the forward chain
 
 `save` matters because the chamber VM is transient and the gateway is not:
 without it, every run's flows accumulate in one file with no boundary
-between them. Read the export offline with `mitmweb --rfile <file>`
-on your host, not on the gateway.
+between them. Read an export on your host with `mitmweb --rfile <file>`.
+
+### What the proxy keeps
+
+Every http and https request the chamber makes goes into `flows.mitm` on
+the gateway, with its headers and its response. A body larger than
+`MITM_STREAM_LARGE_BODIES` (8m) is passed through rather than held, so the
+record has its URL, headers and size but not its content. To change it,
+set it in `tokamak.conf` and run `./tokamak gateway mitm`; no rebuild.
+Below the limit the proxy holds about twice each body in memory, so
+`GATEWAY_MEM` bounds it: with room for four such transfers at once, it
+allows at most 51m at the default 1024 and 115m at 2048, and refuses more.
+
+`ui` opens mitmweb on the record as it stands when you run it. It does not
+follow new traffic, so run it again to see more. Open the URL it prints,
+which carries the token mitmweb asks for; Ctrl-C closes it.
 
 ---
 
@@ -595,7 +609,7 @@ flowchart TB
     LAN[["your LAN"]]
     HOST["your host"]
     WAN(["virbr-wan · 10.100.0.1 · NAT"])
-    GW["gateway VM · persistent<br/>dnsmasq · logs every query<br/>nftables · drops all RFC1918, allowlists egress ports<br/>mitmproxy · logs every HTTPS body"]
+    GW["gateway VM · persistent<br/>dnsmasq · logs every query<br/>nftables · drops all RFC1918, allowlists egress ports<br/>mitmproxy · records every HTTPS request"]
     DUCT(["virbr-duct · no host IP"])
     CH["chamber VM · 10.200.0.10<br/>transient, pristine every boot"]
     DISK[("/dev/vdb · raw project disk")]
@@ -749,11 +763,22 @@ Which makes the record's own reliability the thing to get right:
   install, so without this every denial would live in a RAM buffer and die
   with the gateway.
 - **Both logs rotate.** `dns.log` takes a line per query and `flows.mitm`
-  every body, on a 10G disk. A full disk would stop mitmproxy writing while
+  every request, on a 10G disk. A full disk would stop mitmproxy writing while
   nftables keeps redirecting 80/443 into it, so the chamber would silently
   lose internet and the record would truncate exactly when the session got
   long enough to be interesting. The flow stream rotates by rename-and-restart,
   never `copytruncate`, which would corrupt a binary framed file mid-record.
+- **The proxy holds nothing it has written, and fails closed.** mitmdump
+  writes each flow to the record and lets it go, and a large body streams
+  through unheld, so its memory stays flat however long a session runs.
+  mitmweb keeps every flow in memory for its UI, so as the proxy it would
+  grow until the gateway ran out and took the chamber's web with it; it
+  runs only while `ui` is open, under its own cap, and goes first if memory
+  runs short. The proxy is capped at half the gateway's memory, restarts
+  within a second and appends, so a restart costs the chamber a second of
+  web and the record nothing. Traffic never goes around it while it is
+  down: that would hand the chamber an unrecorded window whenever it could
+  run the proxy out of memory.
 
 **No cloud-init.** virt-builder's `debian-13` template is a plain Debian
 install with no cloud-init, so a NoCloud seed ISO is silently ignored and
@@ -856,6 +881,10 @@ keep saying so:
 - **`out` bound to `0.0.0.0`** publishes a chamber service to your LAN. It
   needs `PORTS_ALLOW_LAN_BIND=1`, and `check` reports it as a failure every
   time, on purpose.
+- **A large body is not in the record.** Over `MITM_STREAM_LARGE_BODIES`
+  (8m), the record keeps a body's URL, headers and size, not its content: a
+  large upload shows how much went where, not what. Raising the limit takes
+  gateway memory, about twice the limit for each transfer under it.
 - **A frozen chamber is its memory, in a file on the host.** Whatever the
   chamber held in memory at freeze time, tokens included, sits in
   `var/frozen/<name>/` until you resume or discard it. Only QEMU reads it,
@@ -942,6 +971,14 @@ Two causes are final: a rebuilt base image, because the chamber's disk only
 reads over the base it was made from, and a QEMU upgrade whose QEMU cannot
 load what the old one saved. `./tokamak up --fresh` discards the frozen
 state and boots clean.
+
+**HTTPS from the chamber stops while DNS still works**: the proxy is down.
+It restarts within a second on its own, so if it stays down,
+`./tokamak gateway ssh -- systemctl status mitmproxy` shows it failing and
+its journal says why. Killed at its memory cap again and again means it is
+holding too much at once: lower `MITM_STREAM_LARGE_BODIES` and run
+`./tokamak gateway mitm`, or raise `GATEWAY_MEM`, which takes effect after
+`./tokamak down && ./tokamak up`.
 
 **Something the chamber needs is being dropped**: check the egress allowlist
 before assuming DNS or the proxy:

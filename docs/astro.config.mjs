@@ -58,7 +58,7 @@ const groups = [
 			{
 				slug: 'reading-the-record',
 				section: 'Reading the record',
-				description: 'DNS queries, refused connections and HTTPS bodies, all kept on the gateway.',
+				description: 'DNS queries, refused connections and HTTPS requests, all kept on the gateway.',
 			},
 		],
 	},

@@ -19,6 +19,7 @@ tokamak - a KVM confinement rig: run untrusted work in a chamber and read
     ssh                 a shell in the chamber, over vsock
     scp|rsync|sftp      files in and out:  scp ./file chamber01:/data/
     logs [what]         the gateway's record: dns (default) | blocked | mitm | all
+    ui                  the record so far in mitmweb, at 127.0.0.1:8081
     ports               what crosses the boundary, and which way
     check               the security boundary test suite
 
@@ -65,7 +66,7 @@ tokamak - a KVM confinement rig: run untrusted work in a chamber and read
 
   the parts, when you want one and not the lot
     net up|down|status
-    gateway start|stop|kill|ip|ssh|console|ui|fw
+    gateway start|stop|kill|ip|ssh|console|ui|fw|mitm
     chamber up|down|freeze|console [name]
     trunk list|up <group>|down [group]
     coil [apply]                  the policy; apply pushes egress, no rebuild

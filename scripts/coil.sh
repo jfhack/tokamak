@@ -32,7 +32,7 @@ say "coil   ${C_DIM}what confines a chamber${C_OFF}"
 echo
 
 printf '    %-22s %s\n' "intercepted" \
-  "tcp 80, 443   ${C_DIM}redirected into mitmproxy; bodies readable${C_OFF}"
+  "tcp 80, 443   ${C_DIM}redirected into mitmproxy; bodies readable up to ${MITM_STREAM_LARGE_BODIES}${C_OFF}"
 printf '    %-22s %s\n' "uninspected egress" \
   "tcp $(nft_set "${EGRESS_TCP}")  udp $(nft_set "${EGRESS_UDP}")"
 printf '    %-22s %s\n' "" "${C_DIM}this list is exactly what leaves unread - keep it short${C_OFF}"

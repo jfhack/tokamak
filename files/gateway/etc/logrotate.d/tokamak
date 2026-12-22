@@ -22,6 +22,6 @@
     notifempty
     # Not copytruncate: it would cut a binary flow stream mid-record.
     postrotate
-        systemctl restart mitmweb 2>/dev/null || true
+        systemctl restart mitmproxy 2>/dev/null || true
     endscript
 }

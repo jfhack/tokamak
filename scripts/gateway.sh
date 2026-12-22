@@ -97,6 +97,39 @@ case "${1:-start}" in
     echo "    verify:  ./tokamak gateway ssh -- sudo nft list chain inet filter forward"
     echo "    logs:    ./tokamak gateway ssh -- journalctl -k -g DUCT-EGRESS-DROP"
     ;;
+  mitm)
+    # In place: a rebuilt gateway has a new CA.
+    ip=$(gw_ip); [[ -n "$ip" ]] || die "no lease. ./tokamak gateway start"
+    # The running gateway's memory, not GATEWAY_MEM.
+    mitm_check "$(virsh dominfo "$NAME" 2>/dev/null | awk '/^Max memory/{print int($3 / 1024)}')"
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    cp "${TOKAMAK_REPO}/files/gateway/etc/systemd/system/mitmproxy.service" "${tmp}/"
+    cp "${TOKAMAK_REPO}/files/gateway/etc/logrotate.d/tokamak" "${tmp}/logrotate"
+    subst_tree "$tmp"
+    grep -q '@[A-Z0-9_]*@' "$tmp"/* && die "unsubstituted placeholder in the proxy's files"
+
+    say "proxy   ${C_DIM}bodies over ${MITM_STREAM_LARGE_BODIES} are recorded by size, not content${C_OFF}"
+    echo "    ${C_DIM}restarting it drops the chamber's open http and https connections${C_OFF}"
+    mapfile -t opts < <(gw_ssh_opts)
+    scp -q "${opts[@]}" "${tmp}/mitmproxy.service" "${tmp}/logrotate" "gw@${ip}:/tmp/" \
+      || die "scp failed"
+    ssh "${opts[@]}" "gw@${ip}" '
+      set -e
+      sudo install -m 0644 /tmp/mitmproxy.service /etc/systemd/system/mitmproxy.service
+      sudo install -m 0644 /tmp/logrotate /etc/logrotate.d/tokamak
+      rm -f /tmp/mitmproxy.service /tmp/logrotate
+      sudo systemctl daemon-reload
+      sudo systemctl enable --quiet mitmproxy
+      sudo systemctl restart mitmproxy
+      for _ in $(seq 20); do
+        sudo ss -Hltnp "sport = :8080" | grep -q mitmdump && exit 0
+        sleep 0.5
+      done
+      exit 1' \
+      || die "the proxy is not listening on :8080, so the chamber has no web.
+  ./tokamak gateway ssh -- journalctl -u mitmproxy -n 20"
+    ok "applied   ${C_DIM}flows append to /var/log/tokamak/flows.mitm${C_OFF}"
+    ;;
   stop)
     if ! vm_running "$NAME"; then say "not running"; exit 0; fi
     say "shutting down (up to 60s)"
@@ -116,7 +149,7 @@ case "${1:-start}" in
         printf '%s\n\n' "$DROP_LEGEND"
         gw_ssh -t "sudo journalctl -kf --no-hostname --grep='${DROP_GREP}'"; exit $? ;;
       mitm)
-        gw_ssh -t 'sudo journalctl -fu mitmweb --no-hostname'; exit $? ;;
+        gw_ssh -t 'sudo journalctl -fu mitmproxy --no-hostname'; exit $? ;;
       all)
         printf '%s\n\n' "$DROP_LEGEND"
         gw_ssh -t "
@@ -149,12 +182,12 @@ case "${1:-start}" in
       say "starting a fresh record on the gateway"
       gw_ssh '
         set -e
-        sudo systemctl stop mitmweb
+        sudo systemctl stop mitmproxy
         sudo rm -f /var/log/tokamak/flows.mitm
         sudo mv /var/log/tokamak/dns.log /var/log/tokamak/dns.log.rotated
         sudo killall -s USR2 dnsmasq 2>/dev/null || true
         sudo rm -f /var/log/tokamak/dns.log.rotated
-        sudo systemctl start mitmweb'
+        sudo systemctl start mitmproxy'
       ok "rotated - the next run starts from empty"
     else
       echo "    --rotate to start the next run from an empty record"
@@ -162,7 +195,14 @@ case "${1:-start}" in
     echo
     echo "    read the flows:  mitmweb --rfile ${dest}/flows.mitm"
     ;;
-  ui)       echo "mitmweb on http://127.0.0.1:8081 once this tunnel is up"
-            gw_ssh -N -L 8081:127.0.0.1:8081; exit $? ;;
-  *) die "usage: tokamak gateway [start|stop|kill|ip|ssh|console|logs|save|ui|fw]" ;;
+  ui)
+    # Capped, and OOM-killed before the proxy.
+    echo "mitmweb on the record so far: open the URL it prints. Ctrl-C closes it;"
+    echo "run ui again for newer flows."
+    gw_ssh -t -L 8081:127.0.0.1:8081 \
+      'sudo systemd-run --quiet --scope -p MemoryMax=40% -- choom -n 1000 -- \
+         sudo -u gw -H /home/gw/.local/bin/mitmweb -n --set web_open_browser=false \
+           -r /var/log/tokamak/flows.mitm'
+    exit $? ;;
+  *) die "usage: tokamak gateway [start|stop|kill|ip|ssh|console|logs|save|ui|fw|mitm]" ;;
 esac

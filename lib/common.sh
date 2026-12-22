@@ -56,6 +56,9 @@ CHAMBER_TRUNK="${CHAMBER_TRUNK:-}"
 EGRESS_TCP="${EGRESS_TCP:-80,443}"
 EGRESS_UDP="${EGRESS_UDP:-123}"    # NTP; without it the clock drifts and TLS breaks
 
+# Larger bodies are recorded by size, not content.
+MITM_STREAM_LARGE_BODIES="${MITM_STREAM_LARGE_BODIES:-8m}"
+
 export LIBVIRT_DEFAULT_URI="${LIBVIRT_DEFAULT_URI:-qemu:///system}"
 
 if [[ -t 1 ]]; then
@@ -205,7 +208,27 @@ overlay_vars() {
     "DUCT=${DUCT_NET}" \
     "WAN=${WAN_NET}" \
     "EGRESS_TCP=$(nft_set "${EGRESS_TCP}")" \
-    "EGRESS_UDP=$(nft_set "${EGRESS_UDP}")"
+    "EGRESS_UDP=$(nft_set "${EGRESS_UDP}")" \
+    "MITM_STREAM_LARGE_BODIES=${MITM_STREAM_LARGE_BODIES}"
+}
+
+# A held body costs ~2x its size, in half the gateway's memory; allow four.
+mitm_check() {
+  local gw_mib="${1:-${GATEWAY_MEM:-1024}}" v="$MITM_STREAM_LARGE_BODIES" n max
+  [[ "$v" =~ ^([0-9]{1,9})([kmg]?)$ ]] \
+    || die "MITM_STREAM_LARGE_BODIES=${v}: give a size, such as 8m"
+  n="${BASH_REMATCH[1]}"
+  case "${BASH_REMATCH[2]}" in
+    k) n=$(( n * 1024 )) ;;
+    m) n=$(( n * 1048576 )) ;;
+    g) n=$(( n * 1073741824 )) ;;
+  esac
+  max=$(( (gw_mib / 2 - 100) / 8 ))
+  (( n <= max * 1048576 )) || die "MITM_STREAM_LARGE_BODIES=${v} is more than this gateway can hold.
+  The proxy holds about twice each body under the limit, within half the
+  gateway's ${gw_mib}m, with room for four at once: at most ${max}m here.
+  Lower it, or raise GATEWAY_MEM, which takes effect after
+      ./tokamak down && ./tokamak up"
 }
 
 subst_tree() {

@@ -26,6 +26,7 @@ sshkey_ok || die "${SSHKEY_PUB} is not an ECDSA P-384 key, the only kind the ima
 
 STAGE=$(mktemp -d); trap 'rm -rf "${STAGE}"' EXIT
 cp -a "${FILES}/." "${STAGE}/"
+if [[ "${WHICH}" == gateway ]]; then mitm_check; fi
 subst_tree "${STAGE}"
 if grep -rl '@[A-Z0-9_]*@' "${STAGE}" 2>/dev/null; then
   die "unsubstituted placeholder in the overlay"
@@ -127,8 +128,8 @@ if [[ "${WHICH}" == gateway ]]; then
     --run-command 'sudo -u gw python3 -m venv /home/gw/.local'
     --run-command 'sudo -u gw /home/gw/.local/bin/pip install --quiet mitmproxy'
     --run-command 'sudo -u gw HOME=/home/gw /home/gw/.local/bin/mitmdump --version >/dev/null 2>&1 || true'
-    --run-command 'systemctl enable nftables dnsmasq mitmweb'
-    --run-command 'systemctl is-enabled nftables dnsmasq mitmweb'
+    --run-command 'systemctl enable nftables dnsmasq mitmproxy'
+    --run-command 'systemctl is-enabled nftables dnsmasq mitmproxy'
     --run-command 'mkdir -p /var/log/journal && systemd-tmpfiles --create --prefix /var/log/journal || true'
     # logrotate silently ignores a group-writable config.
     --run-command 'chmod 0644 /etc/logrotate.d/tokamak'

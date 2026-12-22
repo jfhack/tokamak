@@ -12,7 +12,7 @@ say "fetching CA from ${ip}"
 tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
 mapfile -t opts < <(gw_ssh_opts)
 scp -q "${opts[@]}" "gw@${ip}:.mitmproxy/mitmproxy-ca-cert.pem" "$tmp" \
-  || die "scp failed. Has mitmweb started? ./tokamak gateway ssh -- systemctl status mitmweb"
+  || die "scp failed. Has mitmproxy started? ./tokamak gateway ssh -- systemctl status mitmproxy"
 
 openssl x509 -in "$tmp" -noout -subject >/dev/null 2>&1 \
   || die "fetched file is not a valid certificate"

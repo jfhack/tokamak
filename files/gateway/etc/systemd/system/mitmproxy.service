@@ -1,0 +1,28 @@
+[Unit]
+Description=mitmproxy transparent interception, recorded to flows.mitm
+After=network-online.target nftables.service
+Wants=network-online.target
+# Retry forever: while down, the chamber has no web.
+StartLimitIntervalSec=0
+
+[Service]
+User=gw
+Group=gw
+Environment=HOME=/home/gw
+# mitmdump, not mitmweb: it keeps no flows in memory. "+" appends.
+ExecStart=/home/gw/.local/bin/mitmdump \
+  --mode transparent \
+  --listen-host 0.0.0.0 \
+  --listen-port 8080 \
+  --set block_global=false \
+  --set confdir=/home/gw/.mitmproxy \
+  --set stream_large_bodies=@MITM_STREAM_LARGE_BODIES@ \
+  --save-stream-file +/var/log/tokamak/flows.mitm
+Restart=always
+RestartSec=1
+# Its own cap; ui's mitmweb is OOM-killed first.
+MemoryMax=50%
+OOMScoreAdjust=-900
+
+[Install]
+WantedBy=multi-user.target

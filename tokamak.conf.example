@@ -127,3 +127,11 @@
 # Change it and run `./tokamak gateway fw` - no rebuild.
 #EGRESS_TCP=80,443
 #EGRESS_UDP=123
+
+# --------------------------------------------------------------- record
+#
+# Larger bodies are recorded by URL, headers and size, not content. Each
+# smaller one costs the proxy about twice its size in memory, so
+# GATEWAY_MEM bounds it: at most 51m at 1024, 115m at 2048, 499m at 8192.
+# Change it and run `./tokamak gateway mitm` - no rebuild.
+#MITM_STREAM_LARGE_BODIES=8m
